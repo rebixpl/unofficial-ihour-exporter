@@ -179,3 +179,24 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Secrets
+.env.*
+*.secret
+*.token
+
+# Private iHour exports / backups
+exports/
+data/
+private/
+*.ihbak
+sync_pages_raw.json
+commits_raw.json
+ihour_readable_export.json
+signin_response_redacted.json
+summary.json
+records.csv
+entries.csv
+daily_totals.csv
+entry_totals.csv
+record_timelines.csv
