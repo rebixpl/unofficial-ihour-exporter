@@ -109,10 +109,6 @@ The cloud sync exporter writes:
 
 Important: in the raw sync payload, the field named `minute` behaves like seconds. Use the cleaned fields `duration_seconds`, `duration_minutes`, and `duration_hours`.
 
-## Privacy
-
-Exports contain private personal productivity data. The default `.gitignore` excludes common export filenames, `.ihbak` files, token files, and local data folders. Review your staged files before publishing.
-
 ## License
 
 MIT.
