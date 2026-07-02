@@ -186,6 +186,7 @@ cython_debug/
 *.token
 
 # Private iHour exports / backups
+output/
 exports/
 data/
 private/
