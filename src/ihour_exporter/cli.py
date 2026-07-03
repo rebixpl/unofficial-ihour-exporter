@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
-import os
 import sys
 import uuid
 from datetime import datetime
@@ -16,6 +15,7 @@ from rich.panel import Panel
 from .analysis import analyze_export, format_analysis
 from .android_backup import AndroidBackupError, decode_android_backup_file
 from .client import pull_sync_pages, sign_in
+from .credentials import CredentialStore, SavedCredentials, default_credential_store, resolve_sync_credentials
 from .errors import IHourExportError
 from .export import reprocess_sync_pages, save_export
 from .ui import make_console, print_error_panel, print_export_summary_panel, print_menu
@@ -41,8 +41,9 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("interactive", help="Open an easy terminal menu")
 
     sync = subparsers.add_parser("sync", help="Sign in and fetch a fresh iHour/iCity sync export")
-    sync.add_argument("--email", required=True, help="iCity/iHour login email or username")
+    sync.add_argument("--email", help="iCity/iHour login email or username")
     sync.add_argument("--password", help="Password. Prefer --password-env or the interactive prompt.")
+    sync.add_argument("--use-saved-auth", action="store_true", help="Use login saved by `ihour-exporter auth save`")
     sync.add_argument("--password-env", help="Read password from this environment variable")
     sync.add_argument("--token", help="Existing IC-Auth-Token; skips sign-in")
     sync.add_argument("--out-dir", type=Path, default=default_out_dir(), help="Output folder")
@@ -64,27 +65,29 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("export_dir", type=Path, help="Folder containing cleaned export files")
     analyze.add_argument("--json", action="store_true", help="Print analysis as JSON")
 
+    auth = subparsers.add_parser("auth", help="Manage saved iHour/iCity login in Windows Credential Manager")
+    auth_subparsers = auth.add_subparsers(dest="auth_command", required=True)
+    auth_save = auth_subparsers.add_parser("save", help="Save login securely in Windows Credential Manager")
+    auth_save.add_argument("--email", help="iCity/iHour login email or username")
+    auth_save.add_argument("--password", help="Password. Prefer the secure prompt.")
+    auth_subparsers.add_parser("status", help="Show whether a saved login exists")
+    auth_subparsers.add_parser("delete", help="Delete saved login")
+
     self_test = subparsers.add_parser("self-test", help="Run local crypto and backup self-tests")
     self_test.set_defaults(command="self-test")
     return parser
 
 
-def run_sync(args: argparse.Namespace) -> int:
+def run_sync(args: argparse.Namespace, *, store: CredentialStore | None = None) -> int:
     signin_response = None
     token = args.token
     with requests.Session() as session:
         if not token:
-            password = args.password
-            if args.password_env:
-                password = os.environ.get(args.password_env)
-                if not password:
-                    raise IHourExportError(f"Environment variable {args.password_env!r} is empty or missing")
-            if not password:
-                password = getpass.getpass("iCity/iHour password (not echoed): ")
-            print(f"Signing in as {args.email}...", file=sys.stderr)
+            email, password = resolve_sync_credentials(args, store=store)
+            print(f"Signing in as {email}...", file=sys.stderr)
             token, signin_response = sign_in(
                 session,
-                args.email,
+                email,
                 password,
                 locale=args.locale,
                 device_uuid=args.device_uuid,
@@ -106,6 +109,32 @@ def run_sync(args: argparse.Namespace) -> int:
     summary = save_export(args.out_dir, signin_response, pages)
     print_export_summary(args.out_dir, summary)
     return 0
+
+
+def run_auth(args: argparse.Namespace, *, store: CredentialStore | None = None) -> int:
+    credential_store = store or default_credential_store()
+    if args.auth_command == "save":
+        email = args.email or input("iHour/iCity email: ").strip()
+        if not email:
+            raise IHourExportError("Email is required.")
+        password = args.password or getpass.getpass("iCity/iHour password (not echoed): ")
+        if not password:
+            raise IHourExportError("Password is required.")
+        credential_store.write(SavedCredentials(email=email, password=password))
+        print(f"Saved iHour/iCity login for {email}.")
+        return 0
+    if args.auth_command == "status":
+        saved = credential_store.read()
+        if saved:
+            print(f"Saved iHour/iCity login found for {saved.email}.")
+        else:
+            print("No saved iHour/iCity login found.")
+        return 0
+    if args.auth_command == "delete":
+        deleted = credential_store.delete()
+        print("Deleted saved iHour/iCity login." if deleted else "No saved iHour/iCity login found.")
+        return 0
+    raise IHourExportError(f"Unknown auth command: {args.auth_command}")
 
 
 def print_export_summary(out_dir: Path, summary: dict) -> None:
@@ -197,6 +226,7 @@ def run_interactive() -> int:
                     email=email,
                     password=None,
                     password_env=None,
+                    use_saved_auth=False,
                     token=None,
                     out_dir=out_dir,
                     locale="en",
@@ -228,8 +258,21 @@ def run_interactive() -> int:
                 console.print(Panel(format_analysis(analyze_export(export_dir)), title="Analysis", border_style="magenta", box=box.ROUNDED))
             elif choice == "5":
                 run_self_test()
+            elif choice == "6":
+                print("1. Save login")
+                print("2. Check saved login")
+                print("3. Delete saved login")
+                auth_choice = input("Choose auth option: ").strip().lower()
+                if auth_choice == "1":
+                    run_auth(argparse.Namespace(auth_command="save", email=None, password=None))
+                elif auth_choice == "2":
+                    run_auth(argparse.Namespace(auth_command="status"))
+                elif auth_choice == "3":
+                    run_auth(argparse.Namespace(auth_command="delete"))
+                else:
+                    console.print("[yellow]Unknown auth option.[/yellow]")
             else:
-                console.print("[yellow]Unknown option. Choose 1, 2, 3, 4, 5, or q.[/yellow]")
+                console.print("[yellow]Unknown option. Choose 1, 2, 3, 4, 5, 6, or q.[/yellow]")
         except (IHourExportError, AndroidBackupError, OSError, ValueError) as exc:
             print_error_panel(console, exc)
 
@@ -247,6 +290,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_interactive()
         if args.command == "sync":
             return run_sync(args)
+        if args.command == "auth":
+            return run_auth(args)
         if args.command == "reprocess":
             summary = reprocess_sync_pages(args.sync_pages, args.out_dir)
             print_export_summary(args.out_dir, summary)
@@ -274,3 +319,10 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+
+
+
+
+

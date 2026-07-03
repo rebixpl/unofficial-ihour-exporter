@@ -27,6 +27,7 @@ def print_menu(console: Console) -> None:
     table.add_row("3", "Decode Android .ihbak backup")
     table.add_row("4", "Analyze an export folder")
     table.add_row("5", "Run self-test")
+    table.add_row("6", "Save/check/delete login")
     table.add_row("q", "Quit")
 
     body = Table.grid()
@@ -52,3 +53,5 @@ def print_export_summary_panel(console: Console, out_dir: Path, summary: dict[st
 
 def print_error_panel(console: Console, error: Exception) -> None:
     console.print(Panel(str(error), title="Error", border_style="red", box=box.ROUNDED))
+
+

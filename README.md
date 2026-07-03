@@ -75,6 +75,25 @@ iCity/iHour password (not echoed):
 
 The auth token is kept in memory only. Do not paste passwords or tokens into chat logs, issues, or commits.
 
+Save your login locally in Windows Credential Manager:
+
+```powershell
+ihour-exporter auth save
+```
+
+Then future syncs can use the saved login:
+
+```powershell
+ihour-exporter sync --use-saved-auth --out-dir .\exports\latest
+```
+
+You can check or delete the saved login:
+
+```powershell
+ihour-exporter auth status
+ihour-exporter auth delete
+```
+
 Reprocess an existing raw sync file:
 
 ```powershell
@@ -112,3 +131,4 @@ Important: in the raw sync payload, the field named `minute` behaves like second
 ## License
 
 MIT.
+
