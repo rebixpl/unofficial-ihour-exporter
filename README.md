@@ -75,7 +75,7 @@ iCity/iHour password (not echoed):
 
 The auth token is kept in memory only. Do not paste passwords or tokens into chat logs, issues, or commits.
 
-Save your login locally in Windows Credential Manager:
+Save your login locally in Windows Credential Manager or macOS Keychain:
 
 ```powershell
 ihour-exporter auth save

@@ -65,9 +65,9 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("export_dir", type=Path, help="Folder containing cleaned export files")
     analyze.add_argument("--json", action="store_true", help="Print analysis as JSON")
 
-    auth = subparsers.add_parser("auth", help="Manage saved iHour/iCity login in Windows Credential Manager")
+    auth = subparsers.add_parser("auth", help="Manage saved iHour/iCity login in the system credential store")
     auth_subparsers = auth.add_subparsers(dest="auth_command", required=True)
-    auth_save = auth_subparsers.add_parser("save", help="Save login securely in Windows Credential Manager")
+    auth_save = auth_subparsers.add_parser("save", help="Save login in the system credential store")
     auth_save.add_argument("--email", help="iCity/iHour login email or username")
     auth_save.add_argument("--password", help="Password. Prefer the secure prompt.")
     auth_subparsers.add_parser("status", help="Show whether a saved login exists")

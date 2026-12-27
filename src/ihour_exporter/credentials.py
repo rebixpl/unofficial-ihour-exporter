@@ -5,6 +5,7 @@ import ctypes
 import getpass
 import os
 import sys
+import json
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -148,7 +149,77 @@ class WindowsCredentialStore:
 
 
 def default_credential_store() -> CredentialStore:
+    if sys.platform == "darwin":
+        return MacCredentialStore()
     return WindowsCredentialStore()
+
+
+class MacCredentialStore:
+    """Store credentials in the user's macOS Keychain."""
+
+    def __init__(self) -> None:
+        self.security = ctypes.CDLL('/System/Library/Frameworks/Security.framework/Security')
+        self.core = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+        self.core.CFRelease.argtypes = [ctypes.c_void_p]
+        self.security.SecKeychainItemFreeContent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        self.security.SecKeychainItemDelete.argtypes = [ctypes.c_void_p]
+        self.security.SecKeychainItemModifyAttributesAndData.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+        self.security.SecKeychainFindGenericPassword.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p)]
+        self.security.SecKeychainAddGenericPassword.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
+
+    def _find(self):
+        service = SERVICE_NAME.encode()
+        account = b'login'
+        length = ctypes.c_uint32()
+        data = ctypes.c_void_p()
+        item = ctypes.c_void_p()
+        status = self.security.SecKeychainFindGenericPassword(None, len(service), service, len(account), account, ctypes.byref(length), ctypes.byref(data), ctypes.byref(item))
+        if status == -25300:
+            return None, None
+        if status:
+            raise CredentialStoreError(f'Nie można odczytać Pęku kluczy (kod {status}).')
+        try:
+            value = ctypes.string_at(data, length.value)
+        finally:
+            self.security.SecKeychainItemFreeContent(None, data)
+        return item, value
+
+    def read(self) -> SavedCredentials | None:
+        item, value = self._find()
+        if item is None:
+            return None
+        try:
+            obj = json.loads(value.decode('utf-8'))
+            return SavedCredentials(email=obj['email'], password=obj['password'])
+        finally:
+            self.core.CFRelease(item)
+
+    def write(self, credentials: SavedCredentials) -> None:
+        data = json.dumps({'email': credentials.email, 'password': credentials.password}).encode('utf-8')
+        item, _ = self._find()
+        if item:
+            try:
+                status = self.security.SecKeychainItemModifyAttributesAndData(item, None, len(data), data)
+            finally:
+                self.core.CFRelease(item)
+        else:
+            service = SERVICE_NAME.encode()
+            account = b'login'
+            status = self.security.SecKeychainAddGenericPassword(None, len(service), service, len(account), account, len(data), data, None)
+        if status:
+            raise CredentialStoreError(f'Nie można zapisać w Pęku kluczy (kod {status}).')
+
+    def delete(self) -> bool:
+        item, _ = self._find()
+        if item is None:
+            return False
+        try:
+            status = self.security.SecKeychainItemDelete(item)
+        finally:
+            self.core.CFRelease(item)
+        if status:
+            raise CredentialStoreError(f'Nie można usunąć z Pęku kluczy (kod {status}).')
+        return True
 
 
 def resolve_sync_credentials(args: argparse.Namespace, *, store: CredentialStore | None = None) -> tuple[str, str]:
